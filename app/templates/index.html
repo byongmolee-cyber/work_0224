@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>다국어 번역기</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="container">
+    <h1>다국어 번역기</h1>
+
+    <section class="row input-row">
+      <label for="korean-input">한국어</label>
+      <input id="korean-input" type="text" placeholder="예: 안녕하세요" />
+      <button id="translate-btn" type="button">ok</button>
+    </section>
+
+    <section id="result-list" class="result-list">
+      {% for code, label in languages %}
+      <div class="row result-row" data-lang="{{ code }}">
+        <span class="lang-label">{{ label }}</span>
+        <input class="translated-text" type="text" readonly />
+        <button class="speak-btn" type="button" title="발음 듣기">🔊</button>
+      </div>
+      {% endfor %}
+    </section>
+
+    <section class="row speed-row">
+      <label for="speed-control">배속</label>
+      <input id="speed-control" type="range" min="0" max="2" step="0.1" value="1" />
+      <span id="speed-value">1.0x</span>
+    </section>
+
+    <p id="message" class="message"></p>
+  </main>
+
+  <script>
+    const inputEl = document.getElementById("korean-input");
+    const buttonEl = document.getElementById("translate-btn");
+    const messageEl = document.getElementById("message");
+    const rows = Array.from(document.querySelectorAll(".result-row"));
+    const speedEl = document.getElementById("speed-control");
+    const speedValueEl = document.getElementById("speed-value");
+
+    speedEl.addEventListener("input", () => {
+      speedValueEl.textContent = `${Number(speedEl.value).toFixed(1)}x`;
+    });
+
+    async function translate() {
+      const text = inputEl.value.trim();
+      if (!text) {
+        messageEl.textContent = "한국어 문장을 입력해 주세요.";
+        return;
+      }
+
+      messageEl.textContent = "번역 중...";
+
+      const res = await fetch("/api/output", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        messageEl.textContent = data.detail || "번역 실패";
+        return;
+      }
+
+      rows.forEach((row) => {
+        const code = row.dataset.lang;
+        const field = row.querySelector(".translated-text");
+        const translated = data.outputs[code]?.text || "";
+        field.value = translated;
+      });
+
+      messageEl.textContent = "완료";
+    }
+
+    async function playAudio(lang, text, speed) {
+      if (!text) return;
+
+      const safeSpeed = Math.max(0, Math.min(2, Number(speed)));
+      if (safeSpeed === 0) {
+        messageEl.textContent = "배속이 0이면 재생되지 않습니다.";
+        return;
+      }
+
+      const res = await fetch("/api/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lang, text }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        messageEl.textContent = data.detail || "오디오 생성 실패";
+        return;
+      }
+
+      const audio = new Audio(`data:${data.mime_type};base64,${data.audio_base64}`);
+      audio.playbackRate = safeSpeed;
+      audio.play();
+    }
+
+    buttonEl.addEventListener("click", () => {
+      translate().catch((err) => {
+        messageEl.textContent = `오류: ${err}`;
+      });
+    });
+
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        translate().catch((err) => {
+          messageEl.textContent = `오류: ${err}`;
+        });
+      }
+    });
+
+    rows.forEach((row) => {
+      const lang = row.dataset.lang;
+      const field = row.querySelector(".translated-text");
+      const btn = row.querySelector(".speak-btn");
+      btn.addEventListener("click", () => {
+        playAudio(lang, field.value, speedEl.value).catch((err) => {
+          messageEl.textContent = `오류: ${err}`;
+        });
+      });
+    });
+  </script>
+</body>
+</html>
